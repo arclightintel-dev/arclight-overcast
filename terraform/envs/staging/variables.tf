@@ -57,6 +57,17 @@ variable "shuttleforge_policy_enabled" {
   default     = false
 }
 
+variable "shuttleforge_jwks_url" {
+  description = "Key set ShuttleForge verifies lease-route tokens against. Empty keeps Core's internal key set. O-023 sets it to Backstage's (https://backstage.<domain>/.well-known/jwks.json) only after Backstage serves a signing key; a change re-registers the base revision and needs an SF deploy"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.shuttleforge_jwks_url == "" || can(regex("^https://[a-z0-9.-]+/\\.well-known/jwks\\.json$", var.shuttleforge_jwks_url))
+    error_message = "shuttleforge_jwks_url must be empty or an https URL ending in /.well-known/jwks.json (SF refuses plaintext key sets)."
+  }
+}
+
 variable "shuttleforge_desired_count" {
   description = "ShuttleForge ECS service desired task count (1 since the first digest deploy, SF.11 A5 2026-11-10; a singleton, never above 1)"
   type        = number

@@ -330,17 +330,37 @@ resource "aws_security_group_rule" "nf_to_sf_nlb" {
   description              = "Nerfherder to ShuttleForge internal NLB ${each.key}"
 }
 
+# PrivateLink traffic from Backstage (O-023) is not filtered by this group ("off"), as for the
+# Bandersnatch admin NLB: the consumer endpoint's group (Backstage root) admits the Backstage host
+# on 9000 and 9050 only, and the endpoint service admits this account only. In-VPC traffic is
+# still filtered: the group admits Nerfherder only.
 resource "aws_lb" "sf_internal" {
-  name                             = "arclight-${local.internal_tls_env}-int-sf"
-  internal                         = true
-  load_balancer_type               = "network"
-  ip_address_type                  = "ipv4"
-  subnets                          = module.vpc.private_app_subnet_ids
-  security_groups                  = [aws_security_group.sf_nlb.id]
-  enable_cross_zone_load_balancing = false
-  dns_record_client_routing_policy = "any_availability_zone"
+  name                                                         = "arclight-${local.internal_tls_env}-int-sf"
+  internal                                                     = true
+  load_balancer_type                                           = "network"
+  ip_address_type                                              = "ipv4"
+  subnets                                                      = module.vpc.private_app_subnet_ids
+  security_groups                                              = [aws_security_group.sf_nlb.id]
+  enforce_security_group_inbound_rules_on_private_link_traffic = "off"
+  enable_cross_zone_load_balancing                             = false
+  dns_record_client_routing_policy                             = "any_availability_zone"
 
   tags = { Name = "arclight-${local.internal_tls_env}-int-sf" }
+}
+
+# Backstage bootstrap (O-023): the Backstage host reaches SF's lease API (9000) and proxy port
+# (9050) through an interface endpoint in the prod VPC (Backstage root, shuttleforge-link.tf).
+# This account only, accepted without a manual step. The service carries every listener on the
+# NLB; the consumer's group is what limits Backstage to 9000 and 9050. Through PrivateLink SF sees
+# the NLB's addresses, never the host's; admission is the caller's token (D-074) and the lease
+# credential, not the address. Temporary: DR-28 moves Backstage's SF off staging.
+resource "aws_vpc_endpoint_service" "sf" {
+  acceptance_required        = false
+  network_load_balancer_arns = [aws_lb.sf_internal.arn]
+  allowed_principals         = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"]
+  supported_ip_address_types = ["ipv4"]
+
+  tags = { Name = "arclight-${var.environment}-shuttleforge" }
 }
 
 resource "aws_lb_target_group" "sf_internal" {
