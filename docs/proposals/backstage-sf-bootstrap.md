@@ -1,6 +1,19 @@
 # Backstage on staging's ShuttleForge (bootstrap)
 
-**Status:** spec and Terraform on branch `infra/backstage-sf-bootstrap`; nothing applied.
+**Status:** steps 1-2 and the keys-vault value APPLIED 2026-12-16 on the owner's go ("yes, yes,
+yes, yes": push the branches, apply the link, create the key, accept the Cloudflare risk). The
+applies ran locally from branch `infra/backstage-sf-bootstrap`; the staging plan passed
+`plan_guard`.
+- Staging: 1 added, 1 changed. Endpoint service `vpce-svc-0ee61a7d91783d1ce`; the SF NLB's
+  PrivateLink enforcement is `off`; all three SF target groups are still healthy.
+- Backstage root: 9 added, no replacement. Endpoint `vpce-012e1bafdeab24a61` is `available` in the
+  host's subnet, and its connection is `available`. Also the private zone and record, the endpoint
+  group with two ingress rules, the host's two egress rules, and the `keys-vault-key` shell.
+- `backstage-vault-key.py --create` wrote VersionId `backstage-keys-vault-key-initial-000001`, and
+  a rerun was refused.
+- Post-apply plans: "No changes" on both roots.
+- Not done: the host-side TLS check (left to Backstage's connection check, so no session runs a
+  command on the production host); steps 3 (host replacement) to 6.
 **Authority:** the owner, in Overcast's main session, 2026-12-16: "we're going to go with the
 bootstrap with staging for expediency - we will need to migrate eventually", and "override
 shuttleforge" (the bootstrap supersedes SF.11's Stage C gating for the first live provider
