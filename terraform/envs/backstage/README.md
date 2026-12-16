@@ -10,7 +10,7 @@ sources. State key `backstage/terraform.tfstate` in `arclight-terraform-state`.
 |---|---|
 | Host bootstrap (first boot) | `templates/user-data.sh.tftpl`, embedding the scripts and units in `host/` |
 | Run-time values (proxies, allowlists, buckets, grace) | SSM Parameter Store `/arclight/backstage/<env>/*` (`ssm.tf`); changing one never replaces the host |
-| Secrets | four shells `arclight/backstage/<env>/*` (`secrets.tf`); values by the owner, never in Terraform |
+| Secrets | five shells `arclight/backstage/<env>/*` (`secrets.tf`); values by the owner, never in Terraform. `keys-vault-key` is created once by `scripts/backstage-vault-key.py` and never overwritten (O-023) |
 | Deploy | `.github/workflows/deploy-backstage.yml` → `backstage-deploy <sha>` over SSM |
 | Host specification, migration, cutover | [migrate-backstage.md](../../../docs/runbooks/migrate-backstage.md) |
 | Deploys, rollback, idle-stop | [deploy-backstage.md](../../../docs/runbooks/deploy-backstage.md) |

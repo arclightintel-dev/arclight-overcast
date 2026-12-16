@@ -413,7 +413,7 @@ SF's Stage C plan lists this fix as a precondition of its first live provider cr
 - Backstage authors the policy file (SF's code now lives in its repository). DR-16's mechanism is otherwise unchanged: Overcast writes it from the file's SHA-256 on the owner's go (`scripts/sf-policy-write.py`).
 
 **Limits.**
-- SF's trust runs through Cloudflare: whoever controls what Backstage's key-set URL returns can mint lease tokens. This is accepted for the bootstrap. Backstage's front door already trusts the same account. An S3-held key set read through staging's gateway endpoint is the hardening option.
+- SF's trust runs through Cloudflare: whoever controls what Backstage's key-set URL returns can mint lease tokens. The owner accepted this for the bootstrap (2026-12-16, in Overcast's main session). Backstage's front door already trusts the same account. An S3-held key set read through staging's gateway endpoint is the hardening option.
 - SF's key-set fetch depends on Backstage, Cloudflare and the prod ALB being up. Beyond 900 s without a refresh SF is `degraded`, and `deploy-service.yml` refuses SF deploys.
 - SF revisions from before the switch carry Core's key-set URL, so they are no longer valid rollback targets.
 - Through PrivateLink SF sees NLB addresses, so admission is the token and the lease credential only.

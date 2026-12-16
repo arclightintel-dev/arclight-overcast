@@ -115,7 +115,7 @@ Portal container is dropped. No change touches user data, so the instance is not
 This is DR-16's mechanism. The author is now Backstage, because SF's code lives in the Backstage
 repository.
 
-### Prerequisite: Backstage's keys-vault key (separate branch, instance replacement)
+### Prerequisite: Backstage's keys-vault key (shell and creator here; renderer on `infra/backstage-keys-vault`, which replaces the host)
 Cryptkeeper seals its signing key with Backstage's keys vault. The vault reads a 32-byte key from
 `PODBAY_KEYS_KEY_FILE` (`podbay/key_vault.py:35-39`), and production has none. Design:
 
@@ -139,7 +139,9 @@ Cryptkeeper seals its signing key with Backstage's keys vault. The vault reads a
 - **Order.**
   - The value must exist before the replaced host starts, because the renderer stops on a
     missing secret.
-  - The shell can be applied alone with `-target`, with no replacement.
+  - The shell (`secrets.tf`, with `prevent_destroy`) and `scripts/backstage-vault-key.py` are on
+    this branch. Applying them replaces nothing, and main never lacks the shell once it exists.
+    Only the renderer change sits on the host-replacing branch.
   - The keys-vault branch must not merge before step 2's Backstage-root apply. Otherwise that
     apply replaces the host.
 - **Backstage (pending, not yet in its compose file).** Its compose file mounts the file
@@ -190,10 +192,10 @@ Steps 1-2 are inert and can be applied any time on the owner's go. Steps 4-6 wai
 2. Commit the service name as `shuttleforge_service_name`'s default, then apply the Backstage
    root. Check: the endpoint is `available`, and from the host (SSM, read-only) the name resolves
    to the endpoint and TLS on 9000 verifies. `/ready` on 9000 answers 200.
-3. Keys-vault key (separate branch, in the Phase 0 / 2.0 window):
-   - shell apply;
-   - the owner's script writes the value;
-   - the renderer apply replaces the host.
+3. Keys-vault key:
+   - the shell, applied with step 2;
+   - `backstage-vault-key.py --create` writes the value, and the owner keeps an offline copy;
+   - in the Phase 0 / 2.0 window, the renderer branch's apply replaces the host.
    Then the owner deploys the Cryptkeeper build, and Backstage creates its signing key.
    Check: `https://backstage.arclight-complex.net/.well-known/jwks.json` answers 200 with at least
    one EdDSA key, from outside and from SF's network.
@@ -219,7 +221,8 @@ Steps 1-2 are inert and can be applied any time on the owner's go. Steps 4-6 wai
 
 ## Limits and risks
 - **Staging is production** (D-059 §9). Each SF deploy is a short outage and voids leases (O-2).
-- **SF's trust now runs through Cloudflare (accepted for the bootstrap).**
+- **SF's trust now runs through Cloudflare (accepted for the bootstrap by the owner,
+  2026-12-16).**
   - SF used to fetch Core's keys inside the VPC. It now fetches Backstage's over the internet,
     through Cloudflare and the prod ALB.
   - Anyone who can change what that URL returns can mint lease tokens for staging SF: the
