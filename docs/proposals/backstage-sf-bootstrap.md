@@ -17,7 +17,7 @@ tunnel or VPN. It needs four things:
 
 | Need | How |
 |---|---|
-| Only Backstage can connect | PrivateLink: an endpoint in the prod VPC whose security group admits the Backstage host only, on 9000 and 9050 |
+| Only the Backstage host reaches SF from the prod VPC | PrivateLink: an endpoint in the prod VPC whose security group admits the Backstage host only, on 9000 and 9050. Unchanged: 9000 also answers through the staging ALB behind Cloudflare Access, as it does today. |
 | Privacy in transit | TLS at SF's internal NLB (existing listeners, `*.staging` certificate) |
 | Caller identity | A Cryptkeeper token on the lease route; the lease credential on the proxy port |
 | SF trusts Cryptkeeper | SF's key-set URL points at Backstage's published key set |
@@ -39,13 +39,19 @@ SF task -> https://backstage.arclight-complex.net/.well-known/jwks.json
 (l.128). Only the key-set URL is a setting (`SHUTTLEFORGE_CORE_JWKS_URL`).
 
 Cryptkeeper therefore signs with:
-- `iss` `https://core.internal` and `aud` `shuttleforge-api`;
-- EdDSA, with a `kid` that is in the published set;
-- the required claims `iss sub aud scope jti iat exp` (l.62), with `scope` granting
-  `shuttlecraft.lease.issue`;
-- a lifetime within D-074's 900 s (Backstage uses 300 s) and `iat` no more than 60 s ahead.
+- `iss` `https://core.internal`, and `aud` `shuttleforge-api` as a string;
+- EdDSA, with a `kid` that is in the published set. Every key in the set needs a `kid` and EdDSA
+  (`auth/jwks.py:126-129`);
+- the required claims `iss sub aud scope jti iat exp` (l.62) plus `principal_type` (l.234-238);
+- `scope`, a string, granting `shuttlecraft.lease.issue`;
+- no claim outside the published set (closed: l.36-40, 174-177);
+- `sub` matching `^prn_` (l.223). For a service it is `prn_svc_<module>`, equal to the lease's
+  `owner_module` (`api/leases.py:186-210`);
+- `jti` fully matching `tok_[A-Za-z0-9_-]+` (l.31, 228);
+- a lifetime within D-074's 900 s (Backstage uses 300 s), and `iat` no more than 60 s ahead.
 
-Backstage checks its tokens against this list; Overcast does not.
+Backstage checks its tokens against this list; Overcast does not. The internal review found that
+Cryptkeeper at Backstage `f2a7711` already meets it.
 
 Key set:
 - SF refreshes every 300 s, and once more on an unknown `kid` (`auth/jwks.py:21`). A new key
@@ -53,9 +59,12 @@ Key set:
   until its last token expires.
 - `/ready`'s `arclight-core-jwks` entry is only a label for the generic `jwks` check
   (`api/ready.py:474`, not required).
-- An unreachable or empty key set makes `jwks` `warn`, the rollup `degraded`, and
-  `deploy-service.yml` refuses anything but `ready`. So the key set must be live before SF is
-  pointed at it.
+- These make `jwks` `warn` and the rollup `degraded`:
+  - an empty or unreachable key set;
+  - a key set not refreshed for 900 s (`auth/jwks.py:22`).
+
+  After 3,600 s no cached key authorizes anything (l.24). `deploy-service.yml` refuses anything
+  but `ready`, so the key set must be live before SF is pointed at it.
 
 The issuer string names Core, but after the switch SF trusts Backstage's keys only.
 - Core's tokens no longer work on staging SF. Nerfherder, its only other caller, is at 0/0.
@@ -91,10 +100,11 @@ Plans, read-only, 2026-12-16:
 - a private zone for `shuttleforge-internal.staging.arclight-complex.net`.
 
 That zone is the name on SF's certificate and the proxy endpoint SF puts in every lease. So both
-the lease call and the CONNECT work unchanged from the host. The app runs with
-`network_mode: host`, so the host's group applies. The Portal bridge stays limited to the source
-proxies (`host/backstage-firewall.sh`). No change touches user data, so the instance is not
-replaced.
+the lease call and the CONNECT work unchanged from the host. The app, the Engine and Litestream
+run with `network_mode: host`, so the host's group applies to all three. Only the app is meant to
+call SF; the others would still need a token or a lease credential. The Portal bridge stays
+limited to the source proxies (`host/backstage-firewall.sh`), so a CONNECT test from inside a
+Portal container is dropped. No change touches user data, so the instance is not replaced.
 
 ### Policy tooling (this branch)
 `scripts/sf-policy-write.py`:
@@ -126,12 +136,19 @@ Cryptkeeper seals its signing key with Backstage's keys vault. The vault reads a
   - The apply needs `maintenance_egress = true`, a short outage, and a new instance ID.
   - It belongs in the Phase 0 / 2.0 deploy window: Backstage's 2.0 deploy waits for the
     protected copy anyway (owner rule).
-- **Order.** The value must exist before the replaced host starts, because the renderer stops on
-  a missing secret.
-- **Backstage.** Its compose file mounts the file read-only into the app and sets
-  `PODBAY_KEYS_KEY_FILE` to the mount path.
-- **Backups.** A restore of the control store is useless without this key. The Phase 0 runbook
-  and its restore drill must name it.
+- **Order.**
+  - The value must exist before the replaced host starts, because the renderer stops on a
+    missing secret.
+  - The shell can be applied alone with `-target`, with no replacement.
+  - The keys-vault branch must not merge before step 2's Backstage-root apply. Otherwise that
+    apply replaces the host.
+- **Backstage (pending, not yet in its compose file).** Its compose file mounts the file
+  read-only into the app and sets `PODBAY_KEYS_KEY_FILE` to the mount path.
+- **Backups.** A restore of the control store is useless without this key.
+- **Phase 0.** The protected-copy runbook (branch `docs/backstage-protected-copy`) names the
+  current instance ID and says the vault is not configured. Take the protected copy before the
+  replacement, or make the runbook look the instance up by tag. The runbook and its restore drill
+  must name this key.
 
 ## Backstage changes (not Overcast's)
 - Compose environment: `PODBAY_SERVICE_TOKEN_ISSUER=https://core.internal` and the SF URL
@@ -146,7 +163,7 @@ Cryptkeeper seals its signing key with Backstage's keys vault. The vault reads a
 ## Carrier enrollment
 Before leases can succeed:
 - the pool named in the policy must exist in SF;
-- the five Proxy-Cheap China static residential endpoints must be enrolled in it.
+- the owner's carrier endpoints must be enrolled in it.
 
 The credentials come from the owner's private store and must not pass through any session. The
 shape:
@@ -163,8 +180,8 @@ To check before use:
 
 If either fails, the tool runs as a one-off ECS task in staging instead.
 
-Proxy-Cheap will see staging's NAT address `100.49.125.65`. If those proxies use IP allowlisting
-rather than user and password, the owner adds that address.
+The carriers see staging's NAT address. If they use IP allowlisting rather than a user and
+password, the owner adds that address.
 
 ## Order and gates
 Steps 1-2 are inert and can be applied any time on the owner's go. Steps 4-6 wait for Backstage.
@@ -182,23 +199,41 @@ Steps 1-2 are inert and can be applied any time on the owner's go. Steps 4-6 wai
    one EdDSA key, from outside and from SF's network.
 4. Policy: `sf-policy-write.py` dry run, then `--write` on the owner's go. Receipt: commit, path,
    SHA-256, VersionId.
-5. Staging apply with `shuttleforge_jwks_url` set and `shuttleforge_policy_enabled = true`
-   (base revision replaced). Then an SF deploy through `deploy-service.yml`; the owner approves
-   it (O-022), and leases are voided. Gate: `/ready` `ready`, `jwks` `ok` with Backstage's
-   key count, and the task log's `policy_sha256` equal to the handed-over hash.
-6. Owner runs carrier enrollment; Backstage runs its lease and TLS-proxy test (CONNECT over TLS to
-   9050 from curl_cffi and from Chromium) before any collector depends on it.
+5. Commit `shuttleforge_jwks_url` and `shuttleforge_policy_enabled = true` as the variables'
+   defaults, not local tfvars only. Otherwise PR plans show a revert, and an apply from a clean
+   checkout undoes the switch.
+   - Staging apply: the base revision is replaced.
+   - SF deploy through `deploy-service.yml`; the owner approves it (O-022), and leases are voided.
+   - Gate: `/ready` `ready`; `jwks` `ok` with Backstage's key count; the task log's
+     `policy_sha256` equal to the handed-over hash.
+6. The owner runs carrier enrollment. Backstage runs its lease and TLS-proxy test from the app
+   (CONNECT over TLS to 9050 from curl_cffi and from Chromium, not from a Portal container) before
+   any collector depends on it.
 
 **Rollback:**
-- Step 5: unset `shuttleforge_jwks_url`, then apply and deploy. The policy toggle stays, or
-  reverts the same way.
+- Step 5: set the defaults back, apply and deploy. Revisions registered before the switch carry
+  Core's key-set URL, so after step 5 a rollback to one of them (including today's recorded
+  rollback revision) makes every Backstage token fail. The recorded rollback revision moves to the
+  first revision after the switch.
 - Steps 1-2: unset the variable and destroy. Both are inert without callers.
 
 ## Limits and risks
 - **Staging is production** (D-059 §9). Each SF deploy is a short outage and voids leases (O-2).
-- **SF's key-set fetch depends on Backstage being up**, and on Cloudflare and the prod ALB. If
-  Backstage is down, SF goes `degraded` and new tokens fail after the key-set age limit. Backstage
-  is its only caller, so nothing else is affected. Idle-stop is off (O-012 note).
+- **SF's trust now runs through Cloudflare (accepted for the bootstrap).**
+  - SF used to fetch Core's keys inside the VPC. It now fetches Backstage's over the internet,
+    through Cloudflare and the prod ALB.
+  - Anyone who can change what that URL returns can mint lease tokens for staging SF: the
+    Cloudflare account, a Worker or rule on the zone, a WAF skip.
+  - Backstage's own front door (sessions, Entra sign-in) already trusts the same Cloudflare
+    account. Backstage's `service_key_set.py` header says the route is exposed to SF "by network
+    rule only"; that no longer holds.
+  - Hardening if wanted: Backstage writes the key set to an S3 object. SF reads it through
+    staging's S3 gateway endpoint, and a bucket policy limits reads to that endpoint and writes to
+    the host's role. The URL still passes `shuttleforge_jwks_url`'s check.
+- **SF depends on Backstage being up.** If the key set is unreachable for more than 900 s (a host
+  replacement, the Phase 0 window), SF is `degraded`. `deploy-service.yml` then refuses SF deploys
+  until Backstage is back. After 3,600 s, new tokens fail. Backstage is SF's only caller, so
+  nothing else is affected. Idle-stop is off (O-012 note).
 - **Source addresses.** Through PrivateLink, SF sees NLB addresses, not the host's. Admission is
   the token and the lease credential only.
 - **9100.** The endpoint service carries the NLB's 9100 listener too. The consumer group closes

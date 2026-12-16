@@ -4,8 +4,9 @@
 # *.staging certificate), the task. The host's egress gains two rules, 9000 and 9050 to this
 # endpoint's group; 9100 stays closed. Same shape as the Bandersnatch admin link (O-021).
 #
-# Callers: the app process only. It runs with network_mode host, so the host's group applies; the
-# Portal bridge reaches only the source proxies (host/backstage-firewall.sh), not this endpoint.
+# Caller: the app. The app, the Engine and Litestream all run with network_mode host, so the host's
+# group admits all three; the others would still need a token or a lease credential. The Portal
+# bridge reaches only the source proxies (host/backstage-firewall.sh), not this endpoint.
 #
 # The name is the one SF's certificate and leases carry (shuttleforge-internal.staging.<domain>).
 # It resolves only inside the prod VPC, through a private zone for that one name, to this
