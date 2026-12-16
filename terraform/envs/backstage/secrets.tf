@@ -16,3 +16,18 @@ resource "aws_secretsmanager_secret" "this" {
   name        = "arclight/backstage/${var.environment}/${each.key}"
   description = each.value
 }
+
+# Backstage's keys-vault key (O-023 prerequisite): base64 of 32 random bytes. Cryptkeeper's signing
+# key and every sealed control-store secret depend on it; losing it makes them unreadable, so the
+# shell cannot be destroyed by Terraform and keeps the longest recovery window. Written once by
+# scripts/backstage-vault-key.py (refuses if a value exists), never through Terraform, never
+# rotated by overwrite. The owner keeps one offline copy.
+resource "aws_secretsmanager_secret" "keys_vault_key" {
+  name                    = "arclight/backstage/${var.environment}/keys-vault-key"
+  description             = "Backstage keys-vault key (PODBAY_KEYS_KEY_FILE): base64 of 32 random bytes; never overwrite"
+  recovery_window_in_days = 30
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}

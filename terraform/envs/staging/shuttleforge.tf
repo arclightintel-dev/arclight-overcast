@@ -63,8 +63,10 @@ module "shuttleforge_service" {
     environment = var.environment
     image       = local.sf_image_unset
     namespace   = local.sf_namespace
-    # HTTPS-first (internal-TLS amendment 3b; owner, 2026-11-10): Core's internal NLB name.
-    core_jwks_url = "https://${local.core_internal_fqdn}/.well-known/jwks.json"
+    # HTTPS-first (internal-TLS amendment 3b; owner, 2026-11-10): Core's internal NLB name, unless
+    # O-023's bootstrap points SF at Backstage's key set (SF still requires iss
+    # https://core.internal and aud shuttleforge-api; only the key source changes).
+    core_jwks_url = var.shuttleforge_jwks_url != "" ? var.shuttleforge_jwks_url : "https://${local.core_internal_fqdn}/.well-known/jwks.json"
     # Internal TLS P3: the proxy endpoint SF advertises in a lease is its internal NLB.
     transport_endpoint        = "https://${local.sf_internal_fqdn}:9050"
     region                    = var.aws_region

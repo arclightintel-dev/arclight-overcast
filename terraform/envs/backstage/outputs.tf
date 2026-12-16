@@ -35,7 +35,7 @@ output "bucket_names" {
 
 output "secret_names" {
   description = "Secret shells the owner fills (values never in Terraform)"
-  value       = [for s in aws_secretsmanager_secret.this : s.name]
+  value       = concat([for s in aws_secretsmanager_secret.this : s.name], [aws_secretsmanager_secret.keys_vault_key.name])
 }
 
 output "ssm_parameter_prefix" {

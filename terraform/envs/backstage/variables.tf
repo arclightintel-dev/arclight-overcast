@@ -203,3 +203,14 @@ variable "bandersnatch_admin_service_name" {
     error_message = "bandersnatch_admin_service_name must be a PrivateLink service name (com.amazonaws.vpce.<region>.vpce-svc-...)."
   }
 }
+
+variable "shuttleforge_service_name" {
+  description = "PrivateLink service name of ShuttleForge's internal NLB (staging output shuttleforge_endpoint_service_name, applied 2026-12-16); empty creates nothing (O-023)"
+  type        = string
+  default     = "com.amazonaws.vpce.us-east-1.vpce-svc-0ee61a7d91783d1ce"
+
+  validation {
+    condition     = var.shuttleforge_service_name == "" || can(regex("^com\\.amazonaws\\.vpce\\.[a-z0-9-]+\\.vpce-svc-[0-9a-f]+$", var.shuttleforge_service_name))
+    error_message = "shuttleforge_service_name must be a PrivateLink service name (com.amazonaws.vpce.<region>.vpce-svc-...)."
+  }
+}

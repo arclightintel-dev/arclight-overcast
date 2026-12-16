@@ -397,6 +397,28 @@ SF's Stage C plan lists this fix as a precondition of its first live provider cr
 - Narrowing the trust and adding a branch policy are deferred to DR-1's deployment-model work (DR-26).
 - ECS replacing a stopped task on the same digest-pinned revision is not a deploy, but it voids SF's leases (owner ruling 2026-11-23, relayed by SF).
 
+## O-023: Backstage bootstraps on staging's ShuttleForge, admitted by Cryptkeeper tokens
+
+**Authority**: the owner, 2026-12-16, in Overcast's main session: "we're going to go with the bootstrap with staging for expediency - we will need to migrate eventually"; "override shuttleforge". | **Recorded**: 2026-12-16, with the spec ([backstage-sf-bootstrap.md](proposals/backstage-sf-bootstrap.md)); nothing applied yet.
+
+**Why.** Backstage's collectors need proxy leases. A ShuttleForge of Backstage's own would need a new task, a database and new secrets. The owner chose the running staging SF for speed and deferred the proper home (DR-28). Backstage will not use Core (owner, 2026-12-15), and Core is being retired. Backstage's Cryptkeeper, built on Core's token code, signs the lease-route token instead.
+
+**The decisions:**
+- The Backstage host reaches SF on 9000 and 9050 through PrivateLink. The service sits on SF's existing internal NLB; the endpoint is in the prod VPC and its group admits the host only. No tunnel, VPN or waypoint.
+- Staging SF verifies lease-route tokens against Backstage's published key set (`shuttleforge_jwks_url`), not Core's.
+  - Cryptkeeper signs with `iss` `https://core.internal` and `aud` `shuttleforge-api`, the values SF `5999bc0` requires. The issuer name is a deliberate misnomer for the bootstrap.
+  - After the switch, staging SF accepts no Core token. Its other caller, Nerfherder, is at 0/0.
+- For this SF, this supersedes D-070/D-073's "the Core scope grant is the only admission". It is an explicit, owner-granted exception to Overcast's standing practice of registering cross-service contracts with Complex: "There's no reason to involve complex. Core is going the way of the dodo" (owner, 2026-12-16, relayed by the Backstage lead).
+- The bootstrap supersedes SF.11's Stage C gating (C-G6/C-G7) for the first live provider credential (owner, first-hand, "override shuttleforge"; Backstage D-117).
+- Backstage authors the policy file (SF's code now lives in its repository). DR-16's mechanism is otherwise unchanged: Overcast writes it from the file's SHA-256 on the owner's go (`scripts/sf-policy-write.py`).
+
+**Limits.**
+- SF's trust runs through Cloudflare: whoever controls what Backstage's key-set URL returns can mint lease tokens. The owner accepted this for the bootstrap (2026-12-16, in Overcast's main session). Backstage's front door already trusts the same account. An S3-held key set read through staging's gateway endpoint is the hardening option.
+- SF's key-set fetch depends on Backstage, Cloudflare and the prod ALB being up. Beyond 900 s without a refresh SF is `degraded`, and `deploy-service.yml` refuses SF deploys.
+- SF revisions from before the switch carry Core's key-set URL, so they are no longer valid rollback targets.
+- Through PrivateLink SF sees NLB addresses, so admission is the token and the lease credential only.
+- Re-enabling Nerfherder on staging ends this arrangement or needs an SF that trusts more than one issuer.
+
 ## Core coordination disposition — not a new mechanism decision
 
 **Review date**: 2026-10-01 | **Recorded here**: 2026-10-03.
